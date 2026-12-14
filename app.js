@@ -3,7 +3,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 const CAPACITY = 20;
 const PRICE = 10000;
-const STORE = 'abrau-bookings-v1';
+const SHEET_URL = 'https://script.google.com/macros/s/AKfycbwzqBI6CbTfnSaGhoG0BGaHiuQUGe2em8Z4rxHpL5xJIPouQ8CXOvFcVr9xTsLmjWCK/exec';
+const MAIL = 'abrau-mail-v1';
 const dates = [
   { id: '12-06', label: '12 июня 2027, суббота', day: 12, month: 'июня' },
   { id: '19-06', label: '19 июня 2027, суббота', day: 19, month: 'июня' },
@@ -28,17 +29,105 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+let rowsCache = [];
+
 function loadRows() {
+  return rowsCache;
+}
+
+function dateKey(value) {
+  const s = String(value ?? '').trim();
+  const tagged = s.match(/^id(\d{2})_(\d{2})$/);
+  if (tagged) return tagged[1] + '-' + tagged[2];
+  if (/^\d{2}-\d{2}$/.test(s)) return s;
+  const dt = new Date(s);
+  if (s && !Number.isNaN(dt.getTime())) {
+    const msk = new Date(dt.getTime() + 3 * 60 * 60 * 1000);
+    const id = String(msk.getUTCDate()).padStart(2, '0') + '-' + String(msk.getUTCMonth() + 1).padStart(2, '0');
+    if (dates.some((d) => d.id === id)) return id;
+  }
+  return s;
+}
+
+function normalizeRow(row) {
+  let pairs = row && row.pairs;
+  if (typeof pairs === 'string') {
+    try { pairs = JSON.parse(pairs); } catch (err) { pairs = []; }
+  }
+  if (!Array.isArray(pairs)) pairs = [];
+  return {
+    code: String((row && row.code) || '').trim(),
+    dateId: dateKey(row && row.dateId),
+    name: String((row && row.name) || '').trim(),
+    email: String((row && row.email) || '').trim(),
+    notes: String((row && row.notes) || '').trim(),
+    guests: Number(row && row.guests) || 0,
+    pairs: pairs.filter((item) => item === 'wine' || item === 'soft'),
+    total: Number(row && row.total) || 0,
+    status: row && row.status === 'active' ? 'active' : 'cancelled',
+    created: (row && row.created) || ''
+  };
+}
+
+function rememberMail(code, email) {
   try {
-    const rows = JSON.parse(localStorage.getItem(STORE) || '[]');
-    return Array.isArray(rows) ? rows : [];
+    const map = JSON.parse(localStorage.getItem(MAIL) || '{}');
+    map[code] = email;
+    localStorage.setItem(MAIL, JSON.stringify(map));
+  } catch (err) {}
+}
+
+function recallMail(code) {
+  try {
+    return (JSON.parse(localStorage.getItem(MAIL) || '{}'))[code] || '';
   } catch (err) {
-    return [];
+    return '';
   }
 }
 
-function saveRows(rows) {
-  localStorage.setItem(STORE, JSON.stringify(rows));
+async function refreshRows() {
+  const res = await fetch(SHEET_URL, { method: 'GET', redirect: 'follow', cache: 'no-store' });
+  if (!res.ok) throw new Error('sheet');
+  const data = await res.json();
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  rowsCache = rows.map(normalizeRow).filter((row) => row.code && row.code !== 'AB-TEST');
+  return rowsCache;
+}
+
+async function postRow(row) {
+  const payload = {
+    code: row.code,
+    dateId: 'id' + String(row.dateId).replace('-', '_'),
+    name: row.name,
+    email: row.email || '',
+    notes: row.notes || '',
+    guests: Number(row.guests) || 0,
+    pairs: row.pairs || [],
+    total: Number(row.total) || 0,
+    status: row.status === 'active' ? 'active' : 'cancelled',
+    created: row.created || Date.now()
+  };
+  try {
+    await fetch(SHEET_URL, {
+      method: 'POST',
+      redirect: 'follow',
+      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+    });
+  } catch (err) {
+    // The table accepts the row, then the browser may be unable to read the reply.
+  }
+}
+
+async function confirmSaved(row) {
+  await postRow(row);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const fresh = await refreshRows();
+    const found = fresh.find((item) => item.code === row.code && item.status === row.status && item.dateId === row.dateId && Number(item.guests) === Number(row.guests));
+    if (found) return true;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  return false;
 }
 
 function seatsLeft(dateId, exceptCode) {
@@ -123,7 +212,7 @@ function booking() {
 
   if (existing) {
     $('#guest-name').value = existing.name || '';
-    $('#guest-email').value = existing.email || '';
+    $('#guest-email').value = existing.email || recallMail(existing.code) || '';
     $('#guest-notes').value = existing.notes || '';
     $('#booking-title').textContent = 'Изменить бронь';
   }
@@ -210,11 +299,23 @@ function booking() {
     $('#booking-title').scrollIntoView({ block: 'start' });
   }
 
-  function saveAndGo() {
+  let saving = false;
+  function saveNote(msg) {
+    const el = $('#save-error');
+    if (el) el.textContent = msg || '';
+  }
+  async function saveAndGo() {
+    if (saving) return;
     paintStay();
     const date = selected();
+    if (!date) return;
+    const used = new Set(loadRows().map((item) => item.code));
+    let code = existing ? existing.code : '';
+    while (!code || (!existing && used.has(code))) {
+      code = 'AB-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    }
     const row = {
-      code: existing ? existing.code : 'AB-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+      code,
       dateId: date.id,
       name: $('#guest-name').value.trim(),
       email: $('#guest-email').value.trim(),
@@ -225,10 +326,38 @@ function booking() {
       status: 'active',
       created: existing ? existing.created : Date.now()
     };
-    const rows = loadRows().filter((item) => item.code !== row.code);
-    rows.unshift(row);
-    saveRows(rows);
-    location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+    saving = true;
+    saveNote('');
+    const submit = form.querySelector('[type=submit]');
+    const confirm = $('#age-confirm');
+    if (submit) submit.disabled = true;
+    if (confirm) confirm.disabled = true;
+    let done = false;
+    try {
+      await refreshRows();
+      if (seatsLeft(date.id, existing && existing.code) < count) {
+        saveNote('На эту дату уже не хватает мест. Выберите другую.');
+        select.focus();
+        renderPairs();
+        return;
+      }
+      rememberMail(row.code, row.email);
+      const ok = await confirmSaved(row);
+      if (!ok) {
+        saveNote('Таблица не подтвердила запись. Проверьте интернет и повторите.');
+        return;
+      }
+      done = true;
+      location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+    } catch (err) {
+      saveNote('Таблица заявок сейчас недоступна. Повторите через минуту.');
+    } finally {
+      if (!done) {
+        saving = false;
+        if (submit) submit.disabled = false;
+        if (confirm) confirm.disabled = false;
+      }
+    }
   }
 
   $('#pairs').addEventListener('change', (e) => {
@@ -304,10 +433,22 @@ function showInvitation() {
   $('#inv-edit').href = 'booking.html?code=' + encodeURIComponent(row.code);
   $('#inv-cancel').onclick = () => { $('#cancel-ask').hidden = false; $('#cancel-yes').focus(); };
   $('#cancel-no').onclick = () => { $('#cancel-ask').hidden = true; };
-  $('#cancel-yes').onclick = () => {
-    const next = loadRows().map((item) => item.code === row.code ? { ...item, status: 'cancelled' } : item);
-    saveRows(next);
-    location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+  $('#cancel-yes').onclick = async () => {
+    const btn = $('#cancel-yes');
+    btn.disabled = true;
+    const next = { ...row, email: row.email || recallMail(row.code), status: 'cancelled' };
+    try {
+      const ok = await confirmSaved(next);
+      if (!ok) {
+        btn.disabled = false;
+        $('#inv-status').textContent = 'Не удалось записать отмену. Повторите.';
+        return;
+      }
+      location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+    } catch (err) {
+      btn.disabled = false;
+      $('#inv-status').textContent = 'Таблица заявок сейчас недоступна. Повторите.';
+    }
   };
   const others = rows.filter((item) => item.code !== row.code);
   const list = $('#inv-others');
@@ -315,12 +456,35 @@ function showInvitation() {
   list.innerHTML = others.length ? '<p>Другие заявки</p>' + others.map((item) => `<a href="invitation.html?code=${esc(item.code)}">${esc(item.code)} · ${esc(item.name)}</a>`).join('') : '';
 }
 
-function init() {
+async function init() {
   initNav();
+  const grid = $('#dates-grid');
+  const submit = $('#booking-form [type=submit]');
+  if (grid) grid.innerHTML = '<p class="note">Считаем свободные места…</p>';
+  if (submit) submit.disabled = true;
+  try {
+    await refreshRows();
+  } catch (err) {
+    if (grid) grid.innerHTML = '<p class="note">Таблица заявок сейчас не открывается. Обновите страницу.</p>';
+    const empty = $('#ledger-empty');
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = 'Не удалось прочитать общую таблицу.';
+    }
+    const limit = $('#guest-limit');
+    if (limit) limit.textContent = 'Таблица заявок сейчас недоступна. Обновите страницу.';
+    const missing = $('#inv-missing');
+    if (missing && $('#inv-title')) {
+      missing.hidden = false;
+      missing.querySelector('p').textContent = 'Таблица заявок сейчас недоступна. Обновите страницу.';
+    }
+    return;
+  }
   renderDates();
   renderLedger();
   if ($('#booking-form')) booking();
   if ($('#inv-title')) showInvitation();
+  if (submit) submit.disabled = false;
 }
 
 init();
