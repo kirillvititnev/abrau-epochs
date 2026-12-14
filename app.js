@@ -1,12 +1,326 @@
-const $=(s,r=document)=>r.querySelector(s); const $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const dates=[{id:'12-06',label:'12 июня 2027, суббота',day:12,month:'июня',left:0},{id:'19-06',label:'19 июня 2027, суббота',day:19,month:'июня',left:8},{id:'26-06',label:'26 июня 2027, суббота',day:26,month:'июня',left:2},{id:'03-07',label:'3 июля 2027, суббота',day:3,month:'июля',left:12},{id:'10-07',label:'10 июля 2027, суббота',day:10,month:'июля',left:6},{id:'17-07',label:'17 июля 2027, суббота',day:17,month:'июля',left:15}];
-const money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
-function init(){const toggle=$('.nav-toggle'); if(toggle){toggle.addEventListener('click',()=>{let open=$('.links').classList.toggle('open');toggle.setAttribute('aria-expanded',String(open));});document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('.links').classList.remove('open');toggle.setAttribute('aria-expanded','false');}})}
-if($('#dates-grid')){$('#dates-grid').innerHTML=dates.map(d=>`<article class="date-card ${d.left?'':'sold'}"><span class="kicker">Суббота · 19:00</span><div><span class="day">${d.day}</span> <span class="month">${d.month}</span></div><p>Ресторан 1870 · 2027</p><p>${d.left?'Свободно мест: '+d.left:'Все места заняты'}</p><strong>${money(10000)} / гость</strong>${d.left?`<a class="btn" href="booking.html?date=${d.id}">Выбрать вечер <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M7 4h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`:'<button class="btn outline" disabled>Нет мест</button>'}</article>`).join('')}
-if($('#booking-form')) booking();if($('#inv-title')) showInvitation();}
-function booking(){let stage=1,count=1,selected=dates.find(d=>d.id===new URLSearchParams(location.search || (location.hash.includes('?') ? location.hash.split('?')[1].split('#')[0] : '')).get('date')&&d.left)||null;const f=$('#booking-form'),sel=$('#date-select');sel.innerHTML='<option value="">Выберите дату</option>'+dates.map(d=>`<option value="${d.id}" ${d.left?'':'disabled'}>${d.label} · ${d.left?'мест: '+d.left:'нет мест'}</option>`).join('');if(selected)sel.value=selected.id;
-const render=()=>{selected=dates.find(d=>d.id===sel.value)||null;const max=selected?Math.min(selected.left,6):6;count=Math.min(count,max||1);$('#guest-count').textContent=count;$('#minus').disabled=count<=1;$('#plus').disabled=count>=max;$('#guest-limit').textContent=selected?`Доступно для брони: до ${max} гостей.`:'Выберите дату, чтобы проверить наличие мест.';$('#sum-date').textContent=selected?selected.label.split(',')[0]:'Не выбрана';$('#sum-guests').textContent=count;$('#sum-pair').textContent=$('#pair-select').value==='none'?'Безалкогольное':'Винное';$('#sum-total').textContent=money(count*10000);$('#mobile-total').textContent=money(count*10000);$('#review-date').textContent=selected?selected.label+' · 19:00':'';$('#review-guests').textContent=count;$('#review-pair').textContent=$('#sum-pair').textContent;$('#review-total').textContent=money(count*10000);};
-function show(n){stage=n;$$('[data-stage]',f).forEach(el=>{el.hidden=Number(el.dataset.stage)!==n;$$('input,select,textarea,button',el).forEach(x=>{if(!['plus','minus'].includes(x.id))x.disabled=el.hidden;});});$$('.step-label').forEach((el,i)=>{el.classList.toggle('active',i+1===n);el.classList.toggle('done',i+1<n);if(i+1===n)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current')});$('#error').textContent='';render();if(n===3){$('#review-name').textContent=$('#guest-name').value.trim();$('#review-email').textContent=$('#guest-email').value.trim();$('#review-notes').textContent=$('#guest-notes').value.trim()||'Не указаны';}if(n!==1){$('#booking-title').scrollIntoView({block:'start'});$(`[data-stage="${n}"] h2`).focus({preventScroll:true});}}
-sel.addEventListener('change',()=>{render();$('#error').textContent=''});$('#pair-select').addEventListener('change',render);$('#minus').addEventListener('click',()=>{count--;render()});$('#plus').addEventListener('click',()=>{count++;render()});$$('[data-prev]').forEach(x=>x.addEventListener('click',()=>show(stage-1)));$('#next1').addEventListener('click',()=>{if(!sel.value){$('#error').textContent='Пожалуйста, выберите дату вечера.';sel.focus();return}show(2)});$('#next2').addEventListener('click',()=>{let fields=$$('input,textarea',$('[data-stage="2"]'));for(let x of fields){if(!x.reportValidity())return}if(!$('#guest-name').value.trim()){ $('#error').textContent='Укажите имя.';return}show(3)});f.addEventListener('submit',e=>{e.preventDefault();if(stage!==3)return;if(!$('#accept').checked){$('#accept').reportValidity();return}const data={code:'AB-'+Math.random().toString(36).slice(2,8).toUpperCase(),date:selected.label,guests:count,pair:$('#sum-pair').textContent,total:money(count*10000),name:$('#guest-name').value.trim()};invitationMemory=data;try{sessionStorage.setItem('abrauInvitation',JSON.stringify(data))}catch(err){}if(typeof pages!=='undefined'){location.hash='invitation.html'}else{location.href='invitation.html'};});show(1);}
-let invitationMemory=null;function showInvitation(){let data=invitationMemory;try{if(!data)data=JSON.parse(sessionStorage.getItem('abrauInvitation')||'null')}catch(err){}if(!data||!data.code||!data.date){$('#inv-missing').hidden=false;$('#inv-content').hidden=true;$('#inv-greeting').textContent='Ваше путешествие начинается здесь.';return;}$('#inv-content').hidden=false;$('#inv-missing').hidden=true;$('#inv-greeting').textContent=data.name+', ваше приглашение готово!';for(const [id,value] of Object.entries({code:data.code,name:data.name,date:data.date,guests:data.guests,pair:data.pair,total:data.total})){$('#inv-'+id).textContent=value;}$('#inv-print').addEventListener('click',()=>window.print());$('#inv-title').focus({preventScroll:true});}
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const CAPACITY = 20;
+const PRICE = 10000;
+const STORE = 'abrau-bookings-v1';
+const dates = [
+  { id: '12-06', label: '12 июня 2027, суббота', day: 12, month: 'июня' },
+  { id: '19-06', label: '19 июня 2027, суббота', day: 19, month: 'июня' },
+  { id: '26-06', label: '26 июня 2027, суббота', day: 26, month: 'июня' },
+  { id: '03-07', label: '3 июля 2027, суббота', day: 3, month: 'июля' },
+  { id: '10-07', label: '10 июля 2027, суббота', day: 10, month: 'июля' },
+  { id: '17-07', label: '17 июля 2027, суббота', day: 17, month: 'июля' }
+];
+
+const money = (n) => new Intl.NumberFormat('ru-RU').format(n) + ' ₽';
+const arrow = '<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M7 4h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function guestsWord(n) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return n + ' гость';
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return n + ' гостя';
+  return n + ' гостей';
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function loadRows() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(STORE) || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function saveRows(rows) {
+  localStorage.setItem(STORE, JSON.stringify(rows));
+}
+
+function seatsLeft(dateId, exceptCode) {
+  const used = loadRows()
+    .filter((row) => row.status === 'active' && row.dateId === dateId && row.code !== exceptCode)
+    .reduce((sum, row) => sum + Number(row.guests || 0), 0);
+  return Math.max(0, CAPACITY - used);
+}
+
+function pairText(pairs) {
+  const list = pairs || [];
+  const wine = list.filter((item) => item === 'wine').length;
+  const soft = list.length - wine;
+  if (!list.length) return 'Не выбрано';
+  if (!soft) return 'Винное всем';
+  if (!wine) return 'Безалкогольное всем';
+  return 'Винное: ' + wine + ' · безалкогольное: ' + soft;
+}
+
+function hasWine(pairs) {
+  return (pairs || []).includes('wine');
+}
+
+function initNav() {
+  const toggle = $('.nav-toggle');
+  if (!toggle) return;
+  const links = $('.links');
+  const setOpen = (open) => {
+    links.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', () => setOpen(!links.classList.contains('open')));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setOpen(false);
+  });
+}
+
+function renderDates() {
+  const grid = $('#dates-grid');
+  if (!grid) return;
+  grid.innerHTML = dates.map((d) => {
+    const left = seatsLeft(d.id);
+    const open = left > 0;
+    return `<article class="date-card ${open ? '' : 'sold'}"><span class="kicker">Суббота · 19:00</span><div><span class="day">${d.day}</span> <span class="month">${d.month}</span></div><p>Ресторан 1870 · 2027</p><p>${open ? 'Свободно мест: ' + left + ' из ' + CAPACITY : 'Все места заняты'}</p><strong>${money(PRICE)} / гость</strong>${open ? `<a class="btn" href="booking.html?date=${d.id}">Выбрать вечер ${arrow}</a>` : '<button class="btn outline" disabled>Нет мест</button>'}</article>`;
+  }).join('');
+}
+
+function renderLedger() {
+  const host = $('#ledger-rows');
+  if (!host) return;
+  const rows = loadRows();
+  const empty = $('#ledger-empty');
+  if (empty) empty.hidden = rows.length > 0;
+  if (!rows.length) {
+    host.innerHTML = '';
+    return;
+  }
+  host.innerHTML = `<table class="ledger"><thead><tr><th>Код</th><th>Дата</th><th>Имя</th><th>Гости</th><th>Сопровождение</th><th>Статус</th><th></th></tr></thead><tbody>${rows.map((row) => {
+    const date = dates.find((d) => d.id === row.dateId);
+    const status = row.status === 'active' ? 'Активна' : 'Отменена';
+    return `<tr><td data-label="Код">${esc(row.code)}</td><td data-label="Дата">${esc(date ? date.label.split(',')[0] : row.dateId)}</td><td data-label="Имя">${esc(row.name)}</td><td data-label="Гости">${esc(row.guests)}</td><td data-label="Сопровождение">${esc(pairText(row.pairs))}</td><td data-label="Статус">${status}</td><td data-label=""><a href="invitation.html?code=${esc(row.code)}">Открыть</a></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+
+function booking() {
+  const params = new URLSearchParams(location.search);
+  const editCode = params.get('code');
+  const existing = editCode ? loadRows().find((row) => row.code === editCode) : null;
+  const partyTwo = params.get('party') === '2';
+  let count = existing ? existing.guests : (partyTwo ? 2 : 1);
+  let pairs = existing ? existing.pairs.slice() : (partyTwo ? ['wine', 'soft'] : ['wine']);
+  let selectedId = existing ? existing.dateId : (params.get('date') || '');
+
+  const form = $('#booking-form');
+  const select = $('#date-select');
+  select.innerHTML = '<option value="">Выберите дату</option>' + dates.map((d) => {
+    const left = seatsLeft(d.id, existing && existing.code);
+    const shown = seatsLeft(d.id);
+    return `<option value="${d.id}" ${left ? '' : 'disabled'}>${d.label} · ${shown ? 'свободно ' + shown : (left ? 'места в этой заявке' : 'нет мест')}</option>`;
+  }).join('');
+  if (selectedId && [...select.options].some((opt) => opt.value === selectedId && !opt.disabled)) select.value = selectedId;
+
+  if (existing) {
+    $('#guest-name').value = existing.name || '';
+    $('#guest-email').value = existing.email || '';
+    $('#guest-notes').value = existing.notes || '';
+    $('#booking-title').textContent = 'Изменить бронь';
+  }
+
+  const selected = () => dates.find((d) => d.id === select.value) || null;
+  const maxGuests = () => {
+    const date = selected();
+    if (!date) return 6;
+    return Math.max(1, Math.min(6, seatsLeft(date.id, existing && existing.code)));
+  };
+
+  function paintStay() {
+    const date = selected();
+    const limit = maxGuests();
+    count = Math.min(Math.max(count, 1), limit);
+    pairs = Array.from({ length: count }, (_, i) => pairs[i] || 'wine');
+    $('#guest-count').textContent = count;
+    $('#minus').disabled = count <= 1;
+    $('#plus').disabled = count >= limit;
+    const freeForEdit = date ? seatsLeft(date.id, existing && existing.code) : 0;
+    const shownFree = date ? seatsLeft(date.id) : 0;
+    const held = date && existing && existing.status === 'active' && existing.dateId === date.id ? existing.guests : 0;
+    $('#guest-limit').textContent = date
+      ? (held ? `Свободно ${shownFree} из ${CAPACITY}. Эта заявка держит ещё ${held}. За раз — до ${limit}.` : `Свободно ${freeForEdit} из ${CAPACITY}. За одну заявку — до ${limit}.`)
+      : 'Сначала выберите дату: места берутся из таблицы заявок.';
+    $('#stay-date').textContent = date ? date.label + ' · 19:00' : 'Дата не выбрана';
+    $('#stay-guests').textContent = guestsWord(count);
+    $('#stay-pairs').textContent = pairText(pairs);
+    $('#stay-count').textContent = count;
+    $('#stay-sum').textContent = money(count * PRICE);
+    $('#stay-total').textContent = money(count * PRICE);
+  }
+
+  function renderPairs() {
+    paintStay();
+    $('#pairs').innerHTML = pairs.map((value, i) => `
+      <div class="pair-row">
+        <span>Гость ${i + 1}</span>
+        <div class="pair-choices">
+          <label class="choice"><input type="radio" name="p${i}" value="wine" ${value === 'wine' ? 'checked' : ''}> Винное</label>
+          <label class="choice"><input type="radio" name="p${i}" value="soft" ${value === 'soft' ? 'checked' : ''}> Безалкогольное</label>
+        </div>
+      </div>`).join('');
+  }
+
+  function setErr(input, id, msg) {
+    const err = $(id);
+    err.textContent = msg || '';
+    if (!input) return;
+    input.classList.toggle('bad', Boolean(msg));
+    input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+  }
+
+  function checkDate() {
+    setErr(select, '#err-date', select.value ? '' : 'Выберите дату вечера.');
+  }
+  function checkName() {
+    setErr($('#guest-name'), '#err-name', $('#guest-name').value.trim() ? '' : 'Напишите имя.');
+  }
+  function checkEmail() {
+    const email = $('#guest-email').value.trim();
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    setErr($('#guest-email'), '#err-email', emailOk ? '' : 'Нужна почта в виде имя@почта.ru. Письмо не отправляем.');
+  }
+  function validate() {
+    checkDate();
+    checkName();
+    checkEmail();
+    const firstBad = [select, $('#guest-name'), $('#guest-email')].find((el) => el.getAttribute('aria-invalid') === 'true');
+    if (firstBad) firstBad.focus();
+    return !firstBad;
+  }
+
+  function showAge() {
+    $('#form-screen').hidden = true;
+    $('#age-screen').hidden = false;
+    $('#age-title').focus();
+    $('#booking-title').scrollIntoView({ block: 'start' });
+  }
+
+  function showForm() {
+    $('#age-screen').hidden = true;
+    $('#form-screen').hidden = false;
+    $('#booking-title').scrollIntoView({ block: 'start' });
+  }
+
+  function saveAndGo() {
+    paintStay();
+    const date = selected();
+    const row = {
+      code: existing ? existing.code : 'AB-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+      dateId: date.id,
+      name: $('#guest-name').value.trim(),
+      email: $('#guest-email').value.trim(),
+      notes: $('#guest-notes').value.trim(),
+      guests: count,
+      pairs: pairs.slice(),
+      total: count * PRICE,
+      status: 'active',
+      created: existing ? existing.created : Date.now()
+    };
+    const rows = loadRows().filter((item) => item.code !== row.code);
+    rows.unshift(row);
+    saveRows(rows);
+    location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+  }
+
+  $('#pairs').addEventListener('change', (e) => {
+    const match = e.target.name && e.target.name.match(/^p(\d+)$/);
+    if (!match) return;
+    pairs[Number(match[1])] = e.target.value;
+    paintStay();
+  });
+  select.addEventListener('change', () => {
+    checkDate();
+    renderPairs();
+  });
+  $('#guest-name').addEventListener('blur', checkName);
+  $('#guest-email').addEventListener('blur', checkEmail);
+  $('#guest-name').addEventListener('input', () => setErr($('#guest-name'), '#err-name', ''));
+  $('#guest-email').addEventListener('input', () => setErr($('#guest-email'), '#err-email', ''));
+  $('#minus').addEventListener('click', () => { count -= 1; renderPairs(); });
+  $('#plus').addEventListener('click', () => { count += 1; renderPairs(); });
+  $('#age-back').addEventListener('click', showForm);
+  $('#age-confirm').addEventListener('click', () => {
+    if (!$('#age-yes').checked) {
+      setErr($('#age-yes'), '#err-age', 'Подтвердите возраст гостей, которым нальют вино.');
+      $('#age-yes').focus();
+      return;
+    }
+    setErr($('#age-yes'), '#err-age', '');
+    saveAndGo();
+  });
+  $('#age-yes').addEventListener('change', () => setErr($('#age-yes'), '#err-age', ''));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!$('#age-screen').hidden) {
+      $('#age-confirm').click();
+      return;
+    }
+    if (!validate()) return;
+    if (hasWine(pairs)) showAge();
+    else saveAndGo();
+  });
+  renderPairs();
+}
+
+function showInvitation() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  const rows = loadRows();
+  const row = rows.find((item) => item.code === code) || rows.find((item) => item.status === 'active') || rows[0];
+  if (!row) {
+    $('#inv-missing').hidden = false;
+    $('#inv-content').hidden = true;
+    return;
+  }
+  if (!code) {
+    location.replace('invitation.html?code=' + encodeURIComponent(row.code));
+    return;
+  }
+  $('#inv-missing').hidden = true;
+  $('#inv-content').hidden = false;
+  const date = dates.find((d) => d.id === row.dateId);
+  $('#inv-code').textContent = row.code;
+  $('#inv-name').textContent = row.name;
+  $('#inv-date').textContent = date ? date.label + ' · 19:00' : '';
+  $('#inv-guests').textContent = guestsWord(row.guests);
+  $('#inv-pairs').textContent = pairText(row.pairs);
+  $('#inv-total').textContent = money(row.total || row.guests * PRICE);
+  $('#inv-notes').textContent = row.notes || 'Не указаны';
+  const active = row.status === 'active';
+  $('#inv-status').textContent = active ? 'Заявка в таблице · место учтено' : 'Бронь отменена · места возвращены в таблицу';
+  $('#inv-status').classList.toggle('is-off', !active);
+  $('#inv-edit').hidden = !active;
+  $('#inv-cancel').hidden = !active;
+  $('#cancel-ask').hidden = true;
+  $('#inv-edit').href = 'booking.html?code=' + encodeURIComponent(row.code);
+  $('#inv-cancel').onclick = () => { $('#cancel-ask').hidden = false; $('#cancel-yes').focus(); };
+  $('#cancel-no').onclick = () => { $('#cancel-ask').hidden = true; };
+  $('#cancel-yes').onclick = () => {
+    const next = loadRows().map((item) => item.code === row.code ? { ...item, status: 'cancelled' } : item);
+    saveRows(next);
+    location.href = 'invitation.html?code=' + encodeURIComponent(row.code);
+  };
+  const others = rows.filter((item) => item.code !== row.code);
+  const list = $('#inv-others');
+  list.hidden = !others.length;
+  list.innerHTML = others.length ? '<p>Другие заявки</p>' + others.map((item) => `<a href="invitation.html?code=${esc(item.code)}">${esc(item.code)} · ${esc(item.name)}</a>`).join('') : '';
+}
+
+function init() {
+  initNav();
+  renderDates();
+  renderLedger();
+  if ($('#booking-form')) booking();
+  if ($('#inv-title')) showInvitation();
+}
+
 init();
