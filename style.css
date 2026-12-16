@@ -12,3 +12,6 @@ body{font-size:16px;line-height:1.55}.topline{font-size:12px;line-height:1.4;pad
 @media print{.edit-dialog{display:none!important}.inv-ticket{outline:none}.ticket-body{padding:24px}.inv-hero,.inv-next,.inv-return{display:none!important}}
 
 .contact-note{font-size:14px;line-height:1.55;color:var(--muted,#75675e);margin:8px 0 20px;}
+
+/* Consistent vector icons on iOS, Android and desktop. */
+.ui-icon{display:inline-block;width:16px;height:16px;flex:0 0 16px;vertical-align:-2px;color:inherit;pointer-events:none}.btn .ui-icon{width:16px;height:16px;flex-basis:16px}.nav-toggle{appearance:none;-webkit-appearance:none;border-radius:0;color:var(--wine);width:45px;height:45px;padding:0;align-items:center;justify-content:center;flex-shrink:0}.nav-icon{display:block;color:inherit;pointer-events:none}.nav-icon .menu-close{display:none}.nav-toggle[aria-expanded="true"] .menu-lines{display:none}.nav-toggle[aria-expanded="true"] .menu-close{display:block}.dialog-close .ui-icon{width:22px;height:22px;vertical-align:middle}@media(max-width:760px){.nav-toggle{display:inline-flex}.hero-actions .btn{gap:9px}}
